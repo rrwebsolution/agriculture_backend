@@ -777,6 +777,13 @@ class ReportController extends Controller
         $farmerNames = $memberNames(Farmer::whereNotNull('cooperative_id')->get($memberColumns));
         $fisherfolkNames = $memberNames(Fisherfolk::whereNotNull('cooperative_id')->get($memberColumns));
 
+        // "1. Name\n2. Name ..." — one member per line.
+        $numberedList = fn (array $names) => implode("\n", array_map(
+            fn ($name, $i) => ($i + 1) . '. ' . $name,
+            $names,
+            array_keys($names)
+        ));
+
         $listedIds = $cooperatives->pluck('id')->all();
         $totalMembers = fn (array $names) => array_sum(array_map(
             fn ($id) => count($names[$id] ?? []),
@@ -812,8 +819,8 @@ class ReportController extends Controller
                 'contact_no' => $this->textValue($c->contact_no, 'No Contact'),
                 'barangay' => $this->textValue($c->barangay->name ?? null, 'Unknown Barangay'),
                 'address_details' => $this->textValue($c->address_details, 'No Address Details'),
-                'farmer_members' => implode(', ', $farmerNames[$c->id] ?? []) ?: 'No Farmer Members',
-                'fisherfolk_members' => implode(', ', $fisherfolkNames[$c->id] ?? []) ?: 'No Fisherfolk Members',
+                'farmer_members' => $numberedList($farmerNames[$c->id] ?? []) ?: 'No Farmer Members',
+                'fisherfolk_members' => $numberedList($fisherfolkNames[$c->id] ?? []) ?: 'No Fisherfolk Members',
                 'capital_cbu' => $this->numberValue($c->capital_cbu),
                 'status' => $this->textValue($c->status, 'Unspecified'),
                 default => '',
