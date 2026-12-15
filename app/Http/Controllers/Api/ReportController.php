@@ -117,6 +117,7 @@ class ReportController extends Controller
             'rows'       => $data['rows']       ?? [],
             'total'      => $data['total']      ?? null,
             'summary'    => $data['summary']    ?? null,
+            'stats'      => $data['stats']      ?? null,
             'site_label' => $data['site_label'] ?? null,
         ]);
     }
@@ -752,18 +753,35 @@ class ReportController extends Controller
             ->orderBy('name')
             ->get();
 
-        // Farmer/Fisherfolk cooperative_id is a JSON array, so count members in PHP
-        $memberCounts = function ($members) {
-            $counts = [];
-            foreach ($members as $coopIds) {
-                foreach (array_unique(array_map('intval', (array) $coopIds)) as $id) {
-                    $counts[$id] = ($counts[$id] ?? 0) + 1;
+        // Farmer/Fisherfolk cooperative_id is a JSON array, so group members by cooperative in PHP.
+        // Returns [cooperative id => [member name, ...]] sorted by name.
+        $memberNames = function ($members) {
+            $names = [];
+            foreach ($members as $member) {
+                $name = trim(preg_replace('/\s+/', ' ', implode(' ', [
+                    $member->first_name,
+                    $member->middle_name ? mb_substr($member->middle_name, 0, 1) . '.' : '',
+                    $member->last_name,
+                ])));
+                foreach (array_unique(array_map('intval', (array) $member->cooperative_id)) as $id) {
+                    $names[$id][] = $name !== '' ? $name : 'Unnamed';
                 }
             }
-            return $counts;
+            foreach ($names as &$list) {
+                natcasesort($list);
+                $list = array_values($list);
+            }
+            return $names;
         };
-        $farmerCounts = $memberCounts(Farmer::whereNotNull('cooperative_id')->pluck('cooperative_id'));
-        $fisherfolkCounts = $memberCounts(Fisherfolk::whereNotNull('cooperative_id')->pluck('cooperative_id'));
+        $memberColumns = ['id', 'first_name', 'middle_name', 'last_name', 'cooperative_id'];
+        $farmerNames = $memberNames(Farmer::whereNotNull('cooperative_id')->get($memberColumns));
+        $fisherfolkNames = $memberNames(Fisherfolk::whereNotNull('cooperative_id')->get($memberColumns));
+
+        $listedIds = $cooperatives->pluck('id')->all();
+        $totalMembers = fn (array $names) => array_sum(array_map(
+            fn ($id) => count($names[$id] ?? []),
+            $listedIds
+        ));
 
         $availableFields = [
             'name' => 'Name',
@@ -781,7 +799,7 @@ class ReportController extends Controller
             'status' => 'Status',
         ];
 
-        return $this->buildRows(
+        $data = $this->buildRows(
             $availableFields,
             $cooperatives,
             fn ($c, $field) => match ($field) {
@@ -794,13 +812,22 @@ class ReportController extends Controller
                 'contact_no' => $this->textValue($c->contact_no, 'No Contact'),
                 'barangay' => $this->textValue($c->barangay->name ?? null, 'Unknown Barangay'),
                 'address_details' => $this->textValue($c->address_details, 'No Address Details'),
-                'farmer_members' => (string) ($farmerCounts[$c->id] ?? 0),
-                'fisherfolk_members' => (string) ($fisherfolkCounts[$c->id] ?? 0),
+                'farmer_members' => implode(', ', $farmerNames[$c->id] ?? []) ?: 'No Farmer Members',
+                'fisherfolk_members' => implode(', ', $fisherfolkNames[$c->id] ?? []) ?: 'No Fisherfolk Members',
                 'capital_cbu' => $this->numberValue($c->capital_cbu),
                 'status' => $this->textValue($c->status, 'Unspecified'),
                 default => '',
             }
         );
+
+        // Member counts shown above the table (the columns list the names).
+        $data['stats'] = [
+            ['label' => 'Cooperatives', 'value' => $cooperatives->count()],
+            ['label' => 'Farmer Members', 'value' => $totalMembers($farmerNames)],
+            ['label' => 'Fisherfolk Members', 'value' => $totalMembers($fisherfolkNames)],
+        ];
+
+        return $data;
     }
 
     private function fetchBarangayProfile(): array

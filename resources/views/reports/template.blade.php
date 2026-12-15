@@ -102,6 +102,21 @@
     </table>
   @endif
 
+  @if(!empty($data['stats']))
+    <table class="summary-grid">
+      <tbody>
+        <tr>
+          @foreach($data['stats'] as $stat)
+            <td>
+              <div class="summary-label">{{ $stat['label'] }}</div>
+              <div class="summary-value">{{ $stat['value'] }}</div>
+            </td>
+          @endforeach
+        </tr>
+      </tbody>
+    </table>
+  @endif
+
   @if(empty($data['rows']))
     <div class="no-data">No records found for the selected period.</div>
   @elseif($isNurseryProduction)
