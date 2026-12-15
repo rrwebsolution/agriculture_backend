@@ -98,12 +98,9 @@ class ReportController extends Controller
         $validated['generated_at'] = now();
         $report = Report::create($validated);
 
-        try {
-            $filePath = $this->generateFile($report);
-            $report->update(['file_path' => $filePath]);
-        } catch (\Exception $e) {
-            \Log::error("Report file generation failed for ID {$report->id}: " . $e->getMessage());
-        }
+        // The PDF/XLSX is not built here: download() regenerates it on every request anyway,
+        // and building a large PDF inside this request exceeded PHP's time/memory limits in
+        // production (fatal error -> 500 with no CORS headers).
 
         return response()->json([
             'data' => $report->fresh(),
@@ -132,7 +129,7 @@ class ReportController extends Controller
             $filePath = $this->generateFile($report, $footerLabel);
             $report->update(['file_path' => $filePath]);
             $report->refresh();
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             \Log::error("Report regeneration failed for ID {$report->id}: " . $e->getMessage());
         }
 
@@ -169,6 +166,10 @@ class ReportController extends Controller
 
     private function generateFile(Report $report, string $footerLabel = 'Generated'): string
     {
+        // Large reports (e.g. full Farmer Registry as PDF) need more than PHP's defaults.
+        @set_time_limit(300);
+        @ini_set('memory_limit', '1024M');
+
         $data = $this->fetchReportData($report);
         $safeName = preg_replace('/[^A-Za-z0-9_\-]/', '_', $report->type);
         $filename = "{$report->id}_{$safeName}";
